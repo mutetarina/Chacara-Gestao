@@ -1,0 +1,77 @@
+name: Compilar Chácara Gestão
+on:
+  push:
+    branches: [main]
+    paths: ['Chacara_Gestao_Android_v1.zip']
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: Versão
+        default: '1.0.0'
+        required: true
+      version_code:
+        description: Código crescente
+        default: '1'
+        required: true
+      publish:
+        description: Publicar APK com assinatura permanente (requer secrets)
+        type: boolean
+        default: false
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      V: ${{ inputs.version_name || '1.0.0' }}
+      C: ${{ inputs.version_code || '1' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extrair projeto Android
+        run: |
+          if [ ! -f settings.gradle ]; then
+            test -f Chacara_Gestao_Android_v1.zip || { echo "Envie Chacara_Gestao_Android_v1.zip para a raiz do repositório"; exit 1; }
+            unzip -q Chacara_Gestao_Android_v1.zip -d "$RUNNER_TEMP/source"
+            cp -r "$RUNNER_TEMP/source/chacara-gestao/." .
+          fi
+          test -f settings.gradle
+          test -f app/src/main/assets/index.html
+          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$C" =~ ^[1-9][0-9]*$ ]]
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Preparar Android SDK
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Compilar APK de teste
+        if: ${{ !inputs.publish }}
+        run: |
+          gradle --no-daemon :app:assembleDebug -PappVersionName="$V" -PappVersionCode="$C"
+          cp app/build/outputs/apk/debug/app-debug.apk chacara-gestao-teste.apk
+      - name: Compilar APK de produção
+        if: ${{ inputs.publish }}
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_B64" && test -n "$KEYSTORE_PASSWORD" && test -n "$KEY_ALIAS" && test -n "$KEY_PASSWORD"
+          export KEYSTORE_PATH="$RUNNER_TEMP/chacara.jks"
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE_PATH"
+          gradle --no-daemon :app:assembleRelease -PappVersionName="$V" -PappVersionCode="$C"
+          cp app/build/outputs/apk/release/app-release.apk chacara-gestao.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chacara-gestao-apk
+          path: chacara-gestao*.apk
+          if-no-files-found: error
+      - name: Publicar release
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v$V" chacara-gestao.apk --target "$GITHUB_SHA" --title "Chácara Gestão $V" --generate-notes
