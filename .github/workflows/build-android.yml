@@ -7,11 +7,11 @@ on:
     inputs:
       version_name:
         description: Versão
-        default: '1.0.0'
+        default: '1.0.1'
         required: true
       version_code:
         description: Código crescente
-        default: '1'
+        default: '2'
         required: true
       publish:
         description: Publicar APK com assinatura permanente (requer secrets)
@@ -23,8 +23,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      V: ${{ inputs.version_name || '1.0.0' }}
-      C: ${{ inputs.version_code || '1' }}
+      V: ${{ inputs.version_name || '1.0.1' }}
+      C: ${{ inputs.version_code || '2' }}
     steps:
       - uses: actions/checkout@v4
       - name: Extrair projeto Android
